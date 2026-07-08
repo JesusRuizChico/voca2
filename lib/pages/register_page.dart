@@ -103,6 +103,40 @@ class _RegisterPageState extends State<RegisterPage> {
     }
   }
 
+  Future<String> _fetchAvisoPrivacidad() async {
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('avisos_privacidad')
+          .where('activo', isEqualTo: true)
+          .limit(1)
+          .get(const GetOptions(source: Source.server));
+          
+      if (snapshot.docs.isNotEmpty) {
+        return snapshot.docs.first.get('texto') ?? 'Aviso de privacidad no disponible.';
+      }
+    } catch (e) {
+      print('Error en Firestore nativo (aviso_privacidad): $e. Intentando con REST API...');
+      try {
+        final response = await http.get(Uri.parse(
+            'https://firestore.googleapis.com/v1/projects/vocacional2-66d2c/databases/(default)/documents/avisos_privacidad'));
+        if (response.statusCode == 200) {
+          final data = json.decode(response.body);
+          if (data['documents'] != null) {
+            for (var doc in data['documents']) {
+              final fields = doc['fields'];
+              if (fields != null && fields['activo'] != null && fields['activo']['booleanValue'] == true) {
+                 return fields['texto']?['stringValue'] ?? 'Aviso de privacidad no disponible.';
+              }
+            }
+          }
+        }
+      } catch (restError) {
+        print('Error en REST API (aviso_privacidad): $restError');
+      }
+    }
+    return 'La Universidad Tecnológica de San Juan del Río, Querétaro con domicilio en Avenida La Palma Número 125...';
+  }
+
   @override
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
@@ -349,25 +383,16 @@ class _RegisterPageState extends State<RegisterPage> {
                                 showDialog(
                                   context: context,
                                   builder: (context) {
-                                    return FutureBuilder<QuerySnapshot>(
-                                      future: FirebaseFirestore.instance
-                                          .collection('avisos_privacidad')
-                                          .where('activo', isEqualTo: true)
-                                          .limit(1)
-                                          .get(),
+                                    return FutureBuilder<String>(
+                                      future: _fetchAvisoPrivacidad(),
                                       builder: (context, snapshot) {
                                         String textoPolitica = 'Cargando...';
                                         if (snapshot.connectionState ==
                                             ConnectionState.done) {
                                           if (snapshot.hasError) {
                                             textoPolitica = 'Error al cargar el aviso de privacidad. Por favor revisa tu conexión o intenta más tarde.';
-                                          } else if (snapshot.hasData &&
-                                              snapshot.data!.docs.isNotEmpty) {
-                                            textoPolitica = snapshot.data!.docs.first.get('texto') ??
-                                                'Aviso de privacidad no disponible.';
-                                          } else {
-                                            textoPolitica =
-                                                'La Universidad Tecnológica de San Juan del Río, Querétaro con domicilio en Avenida La Palma Número 125...';
+                                          } else if (snapshot.hasData) {
+                                            textoPolitica = snapshot.data!;
                                           }
                                         }
 

@@ -29,6 +29,7 @@ class _EncuestaPageState extends State<EncuestaPage> {
   late List<Map<String, dynamic>> _preguntas;
   bool encuestaFinalizada = false;
   bool mostrarIntroduccion = true;
+  bool _guardando = false;
 
   int _paginaActual = 0;
   final int _preguntasPorPagina = 5;
@@ -43,6 +44,14 @@ class _EncuestaPageState extends State<EncuestaPage> {
   }
 
   void _guardarRespuestas() async {
+    if (_guardando) return;
+    setState(() {
+      _guardando = true;
+    });
+
+    _respuestasPorCarrera.clear();
+    _puntajesPorCarrera.clear();
+
     for (var entry in _respuestasSeleccionadas.entries) {
       final pregunta = _preguntas[entry.key];
       final categoria = pregunta['categoria'] ?? 'General';
@@ -72,9 +81,12 @@ class _EncuestaPageState extends State<EncuestaPage> {
       ..._respuestasPorCarrera,
     });
 
-    setState(() {
-      encuestaFinalizada = true;
-    });
+    if (mounted) {
+      setState(() {
+        encuestaFinalizada = true;
+        _guardando = false;
+      });
+    }
   }
 
   void _validarBloqueYAvanzar() {

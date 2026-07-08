@@ -136,6 +136,7 @@ class _LoginPageState extends State<LoginPage>
                             controller: emailController,
                             label: 'Correo electrónico',
                             icon: Icons.email_outlined,
+                            textInputAction: TextInputAction.next,
                           ),
                           const SizedBox(height: 20),
                           _buildInputField(
@@ -143,6 +144,8 @@ class _LoginPageState extends State<LoginPage>
                             label: 'Contraseña',
                             icon: Icons.lock_outline,
                             obscureText: _obscurePassword,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => _performLogin(authProvider),
                             suffixIcon: IconButton(
                               icon: Icon(
                                 _obscurePassword ? Icons.visibility : Icons.visibility_off,
@@ -190,10 +193,14 @@ class _LoginPageState extends State<LoginPage>
     required IconData icon,
     bool obscureText = false,
     Widget? suffixIcon,
+    Function(String)? onSubmitted,
+    TextInputAction? textInputAction,
   }) {
     return TextField(
       controller: controller,
       obscureText: obscureText,
+      onSubmitted: onSubmitted,
+      textInputAction: textInputAction,
       style: const TextStyle(color: Colors.black87),
       decoration: InputDecoration(
         labelText: label,
@@ -238,62 +245,7 @@ class _LoginPageState extends State<LoginPage>
             borderRadius: BorderRadius.circular(30),
           ),
         ),
-        onPressed: () async {
-          final email = emailController.text.trim();
-          if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: const Text('Por favor, ingresa un correo con formato válido (ej. correo@dominio.com)'),
-                backgroundColor: Colors.redAccent,
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            );
-            return;
-          }
-
-          await _controller.reverse();
-          await _controller.forward();
-
-          final user = await authProvider.login(
-            email,
-            passwordController.text.trim(),
-          );
-
-          if (user != null) {
-            final uid = user.uid;
-            final userDoc = await FirebaseFirestore.instance
-                .collection('usuarios')
-                .doc(uid)
-                .get();
-            final tipoUsuario = userDoc['tipoUsuario'];
-
-            if (tipoUsuario == 'admin') {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (context) => const AdminPage()),
-              );
-            } else {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (context) => const HomePage()),
-              );
-            }
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: const Text('Error al iniciar sesión'),
-                backgroundColor: Colors.redAccent,
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            );
-          }
-        },
+        onPressed: () => _performLogin(authProvider),
         child: const Text(
           'Iniciar sesión',
           style: TextStyle(
@@ -305,5 +257,62 @@ class _LoginPageState extends State<LoginPage>
         ),
       ),
     );
+  }
+
+  Future<void> _performLogin(AuthProvider authProvider) async {
+    final email = emailController.text.trim();
+    if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Por favor, ingresa un correo con formato válido (ej. correo@dominio.com)'),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+      return;
+    }
+
+    await _controller.reverse();
+    await _controller.forward();
+
+    final user = await authProvider.login(
+      email,
+      passwordController.text.trim(),
+    );
+
+    if (user != null) {
+      final uid = user.uid;
+      final userDoc = await FirebaseFirestore.instance
+          .collection('usuarios')
+          .doc(uid)
+          .get();
+      final tipoUsuario = userDoc['tipoUsuario'];
+
+      if (tipoUsuario == 'admin') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const AdminPage()),
+        );
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const HomePage()),
+        );
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Error al iniciar sesión'),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    }
   }
 }

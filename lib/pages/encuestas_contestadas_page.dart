@@ -22,31 +22,11 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
   String _filtroGrupo = 'Todos';
   String _ordenamiento = 'Riesgo (Alto - Bajo)';
 
-  bool _areaAfin(String elegida, List<String> topTres) {
-    if (elegida.isEmpty || topTres.isEmpty) return false;
-    List<List<String>> areas = [
-       ['desarrollo', 'software', 'sistemas', 'computación', 'informática', 'inteligencia', 'artificial', 'datos'],
-       ['mecatrónica', 'automatización', 'robótica', 'electrónica', 'energía', 'turbo', 'solar', 'industrial', 'mecánica', 'mantenimiento'],
-       ['negocios', 'administración', 'contaduría', 'finanzas', 'mercadotecnia', 'comercio'],
-       ['salud', 'enfermería', 'medicina', 'terapia', 'química', 'farmacia'],
-       ['derecho', 'leyes', 'criminalística', 'seguridad', 'abogado'],
-    ];
-    String elegidaLower = elegida.toLowerCase();
-    List<String>? areaElegida;
-    for (var area in areas) {
-      if (area.any((palabra) => elegidaLower.contains(palabra))) {
-        areaElegida = area;
-        break;
-      }
-    }
-    if (areaElegida == null) return false;
-    for (String carreraItem in topTres) {
-      String carreraLower = carreraItem.toLowerCase();
-      if (areaElegida.any((palabra) => carreraLower.contains(palabra))) {
-        return true;
-      }
-    }
-    return false;
+  int _currentPage = 0;
+  final int _itemsPerPage = 10;
+
+  String normalizeCarrera(String c) {
+    return c.toLowerCase().replaceAll(RegExp(r'[^a-z0-9áéíóúüñ]'), '');
   }
 
   Future<List<Map<String, dynamic>>> _procesarDatos(List<QueryDocumentSnapshot> respuestas) async {
@@ -57,49 +37,139 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
       respuestasPorUsuario.putIfAbsent(usuarioId, () => []).add(doc);
     }
 
+    final usuariosMap = await _getAllUsuariosMap();
+
+    final carrerasSnap = await FirebaseFirestore.instance.collection('carreras').get();
+    int totalCarreras = carrerasSnap.docs.isNotEmpty ? carrerasSnap.docs.length : 30;
+
+    final docEstratos = await FirebaseFirestore.instance.collection('configuracion').doc('estratos_config').get();
+    List<dynamic> estratos = [];
+    if (docEstratos.exists && docEstratos.data() != null && docEstratos.data()!['estratos'] != null) {
+      estratos = docEstratos.data()!['estratos'];
+    }
+
     List<Map<String, dynamic>> listaFinal = [];
     for (var entry in respuestasPorUsuario.entries) {
       String uId = entry.key;
       final respuestasUsuario = entry.value;
-      var userData = await _getDatosUsuario(uId);
+      var userData = usuariosMap[uId] ?? {
+        'nombre': 'Usuario no encontrado',
+        'correo': 'Sin correo',
+        'grupo': 'No especificado',
+        'folio': 'Sin folio',
+      };
       
       Map<String, double> acumulador = {};
       Map<String, List<Map<String, dynamic>>> respuestasPorCarrera = {};
       
+      // Ordenar las respuestas por fecha descendente (más reciente primero)
+      respuestasUsuario.sort((a, b) {
+        final dataA = a.data() as Map<String, dynamic>;
+        final dataB = b.data() as Map<String, dynamic>;
+        final fechaA = dataA['fecha'] as Timestamp?;
+        final fechaB = dataB['fecha'] as Timestamp?;
+        if (fechaA == null || fechaB == null) return 0;
+        return fechaB.compareTo(fechaA);
+      });
+
+      // Buscar el documento válido más reciente (que no tenga la falla de preguntas duplicadas)
+      QueryDocumentSnapshot? docValido;
       for (var doc in respuestasUsuario) {
         final data = doc.data() as Map<String, dynamic>;
+        bool tieneDuplicados = false;
         final puntajesPorCarrera = data['puntajesPorCarrera'] as Map<String, dynamic>?;
+        
         if (puntajesPorCarrera != null) {
-          puntajesPorCarrera.forEach((carrera, puntaje) {
-            final valorDouble = (puntaje is num) ? puntaje.toDouble() : 0.0;
-            acumulador[carrera] = (acumulador[carrera] ?? 0) + valorDouble;
-
+          for (var carrera in puntajesPorCarrera.keys) {
             final respCrudas = data[carrera];
             if (respCrudas != null && respCrudas is List) {
-              respuestasPorCarrera[carrera] = respuestasPorCarrera[carrera] ?? [];
-              respuestasPorCarrera[carrera]!.addAll(List<Map<String, dynamic>>.from(respCrudas));
+              Set<String> preguntasVistas = {};
+              for (var r in respCrudas) {
+                if (r is Map) {
+                  final p = r['pregunta']?.toString() ?? '';
+                  if (preguntasVistas.contains(p)) {
+                    tieneDuplicados = true;
+                    break;
+                  }
+                  preguntasVistas.add(p);
+                }
+              }
             }
-          });
+            if (tieneDuplicados) break;
+          }
         }
+        
+        if (!tieneDuplicados) {
+          docValido = doc;
+          break;
+        }
+      }
+
+      // Si por alguna razón todos tienen duplicados, usamos el más reciente
+      docValido ??= respuestasUsuario.first;
+
+      final data = docValido.data() as Map<String, dynamic>;
+      final puntajesPorCarrera = data['puntajesPorCarrera'] as Map<String, dynamic>?;
+      
+      if (puntajesPorCarrera != null) {
+        puntajesPorCarrera.forEach((originalCarrera, puntaje) {
+          String carrera = originalCarrera.replaceAll('Mecatrónica- Área', 'Mecatrónica, Área');
+          final valorDouble = (puntaje is num) ? puntaje.toDouble() : 0.0;
+          acumulador[carrera] = (acumulador[carrera] ?? 0.0) + valorDouble;
+
+          final respCrudas = data[originalCarrera];
+          if (respCrudas != null && respCrudas is List) {
+            respuestasPorCarrera[carrera] = List<Map<String, dynamic>>.from(respCrudas);
+          }
+        });
       }
 
       final top3Afinidades = acumulador.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
       final top3 = top3Afinidades.take(3).toList();
-      List<String> userTop3 = top3.map((e) => e.key.trim()).toList();
 
       String grupoUsuario = userData['grupo']?.toString().trim() ?? '';
-      int rUsuario = 3;
-      if (grupoUsuario.isNotEmpty && userTop3.contains(grupoUsuario)) {
-        rUsuario = 1;
-      } else if (_areaAfin(grupoUsuario, userTop3)) {
-        rUsuario = 2;
+      
+      int posicionCarrera = 999;
+      String grupoNormalizado = normalizeCarrera(grupoUsuario);
+      for (int i = 0; i < top3Afinidades.length; i++) {
+        if (normalizeCarrera(top3Afinidades[i].key) == grupoNormalizado) {
+          posicionCarrera = i + 1;
+          break;
+        }
+      }
+
+      if (posicionCarrera == 999) {
+        posicionCarrera = totalCarreras;
+      }
+
+      int rUsuario = estratos.isNotEmpty ? estratos.length : 3;
+      String mensajeUsuario = "Tu carrera no figuró entre los primeros resultados. En breve, el asesor se comunicará contigo para brindarte retroalimentación.";
+      
+      if (estratos.isNotEmpty) {
+        estratos.sort((a, b) => (a['limitePorcentaje'] as num).compareTo(b['limitePorcentaje'] as num));
+        for (int i = 0; i < estratos.length; i++) {
+          double limite = (estratos[i]['limitePorcentaje'] as num).toDouble();
+          int posMax = ((limite / 100) * totalCarreras).ceil();
+          if (posicionCarrera <= posMax) {
+            rUsuario = i + 1;
+            mensajeUsuario = estratos[i]['mensaje'] ?? mensajeUsuario;
+            break;
+          }
+        }
+      } else {
+        if (posicionCarrera <= 3) rUsuario = 1;
+        else if (posicionCarrera <= 10) rUsuario = 2;
       }
 
       listaFinal.add({
         'uId': uId,
         'nombre': userData['nombre'] ?? 'Desconocido',
+        'correo': userData['correo'] ?? 'Sin correo',
+        'folio': userData['folio'] ?? 'Sin folio',
         'grupo': grupoUsuario,
         'rango': rUsuario,
+        'mensajeUsuario': mensajeUsuario,
+        'docValido': docValido,
         'respuestas': respuestasUsuario,
         'top3': top3,
         'acumulador': acumulador,
@@ -111,6 +181,21 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
 
 
 
+
+  Future<Map<String, Map<String, String>>> _getAllUsuariosMap() async {
+    final doc = await FirebaseFirestore.instance.collection('usuarios').get();
+    Map<String, Map<String, String>> usuariosData = {};
+    for (var d in doc.docs) {
+      final data = d.data();
+      usuariosData[d.id] = {
+        'nombre': data['nombre'] ?? 'Usuario sin nombre',
+        'correo': data['correo'] ?? 'Sin correo',
+        'grupo': data['grupo'] ?? 'No especificado',
+        'folio': data['folio']?.toString() ?? 'Sin folio',
+      };
+    }
+    return usuariosData;
+  }
 
   Future<Map<String, String>> _getDatosUsuario(String usuarioId) async {
     final doc = await FirebaseFirestore.instance
@@ -136,131 +221,127 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
   Future<void> borrarRespuestas() async {
     final collection = FirebaseFirestore.instance.collection('respuestas');
     final snapshot = await collection.get();
+    
+    var batch = FirebaseFirestore.instance.batch();
+    int count = 0;
+    
     for (var doc in snapshot.docs) {
-      await doc.reference.delete();
+      batch.delete(doc.reference);
+      count++;
+      if (count == 400) {
+        await batch.commit();
+        batch = FirebaseFirestore.instance.batch();
+        count = 0;
+      }
+    }
+    if (count > 0) {
+      await batch.commit();
     }
   }
 
   Future<void> borrarUsuarios() async {
     final collection = FirebaseFirestore.instance.collection('usuarios');
     final snapshot = await collection.get();
+    
+    var batch = FirebaseFirestore.instance.batch();
+    int count = 0;
+    
     for (var doc in snapshot.docs) {
       final data = doc.data();
       if (data['tipoUsuario'] != 'admin') {
-        await doc.reference.delete();
+        batch.delete(doc.reference);
+        count++;
+        if (count == 400) {
+          await batch.commit();
+          batch = FirebaseFirestore.instance.batch();
+          count = 0;
+        }
       }
+    }
+    if (count > 0) {
+      await batch.commit();
     }
   }
 
   Future<void> _exportarDatos() async {
     try {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Generando archivo Excel, por favor espere...')),
+      );
+
       final querySnapshot =
           await FirebaseFirestore.instance.collection('respuestas').get();
+      
+      final datosLimpios = await _procesarDatos(querySnapshot.docs);
+
       final excel = Excel.createExcel();
       final sheet = excel['Datos'];
 
-      // Encabezados
-      sheet.appendRow([
+      List<List<dynamic>> rowsData = [];
+      int maxAfinidades = 0;
+
+      for (var dato in datosLimpios) {
+        final docValido = dato['docValido'] as QueryDocumentSnapshot?;
+        final timestamp = (docValido?.data() as Map<String, dynamic>?)?['fecha'] ?? Timestamp.now();
+        final dateTime = (timestamp is Timestamp) ? timestamp.toDate() : DateTime.now();
+        final fecha = "${dateTime.year}-${dateTime.month}-${dateTime.day}";
+        final hora = "${dateTime.hour}:${dateTime.minute}:${dateTime.second}";
+
+        final acumulador = dato['acumulador'] as Map<String, double>;
+        final ordenadas = acumulador.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+        
+        if (ordenadas.length > maxAfinidades) {
+          maxAfinidades = ordenadas.length;
+        }
+
+        int rangoUsuario = dato['rango'] as int;
+        String mensajeUsuario = dato['mensajeUsuario'] ?? "Tu carrera no figuró entre los primeros resultados. En breve, el asesor se comunicará contigo para brindarte retroalimentación.";
+
+        String pronosticoDesercion = rangoUsuario == 1 ? "Bajo" : (rangoUsuario == 2 ? "Medio" : "Alto");
+
+        List<dynamic> fila = [
+          dato['folio'],
+          dato['nombre'],
+          dato['correo'],
+          dato['grupo'],
+          fecha,
+          hora,
+          "Rango $rangoUsuario",
+          pronosticoDesercion,
+          mensajeUsuario,
+        ];
+
+        for (var entry in ordenadas) {
+          fila.add(entry.key);
+          fila.add(entry.value.toStringAsFixed(1));
+        }
+
+        rowsData.add(fila);
+      }
+
+      // Headers dinámicos
+      List<String> headers = [
         "Folio",
         "Nombre",
         "Correo",
         "Grupo",
         "Fecha",
         "Hora",
-        "Carrera agrupada",
-        "Puntaje",
-        "Primera afinidad",
-        "Puntaje 1",
-        "Segunda afinidad",
-        "Puntaje 2",
-        "Tercera afinidad",
-        "Puntaje 3",
         "Rango",
-        "Mensaje Rango",
         "Pronóstico de Deserción",
-        "Otras carreras y puntajes"
-      ]);
+        "Mensaje Rango",
+      ];
 
-      for (var doc in querySnapshot.docs) {
-        final data = doc.data() as Map<String, dynamic>;
-        final usuarioId = (data['usuarioId'] ?? 'desconocido').toString();
-        final puntajesPorCarrera =
-            data['puntajesPorCarrera'] as Map<String, dynamic>? ?? {};
+      for (int i = 0; i < maxAfinidades; i++) {
+        headers.add("Afinidad ${i + 1}");
+        headers.add("Puntaje ${i + 1}");
+      }
 
-        final datosUsuario = await _getDatosUsuario(usuarioId);
+      sheet.appendRow(headers);
 
-        final timestamp = data['fecha'] ?? doc['fecha'] ?? Timestamp.now();
-        final dateTime = (timestamp is Timestamp)
-            ? timestamp.toDate()
-            : DateTime.now();
-        final fecha = "${dateTime.year}-${dateTime.month}-${dateTime.day}";
-        final hora = "${dateTime.hour}:${dateTime.minute}:${dateTime.second}";
-
-        final Map<String, double> acumulador = {};
-        puntajesPorCarrera.forEach((carrera, puntaje) {
-          final valor = (puntaje is num) ? puntaje.toDouble() : 0.0;
-          acumulador[carrera] = (acumulador[carrera] ?? 0) + valor;
-        });
-
-        final ordenadas = acumulador.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-        final primera = ordenadas.isNotEmpty ? ordenadas[0] : null;
-        final segunda = ordenadas.length > 1 ? ordenadas[1] : null;
-        final tercera = ordenadas.length > 2 ? ordenadas[2] : null;
-
-        List<String> otrasCarrerasList = [];
-        if (ordenadas.length > 3) {
-          final resto = ordenadas.sublist(3);
-          for (var e in resto) {
-            otrasCarrerasList.add(e.key);
-            otrasCarrerasList.add(e.value.toStringAsFixed(1));
-          }
-        }
-
-        // === Determinar Rango y Mensaje ===
-        String carreraElegida = (datosUsuario['grupo'] ?? '').toString().trim();
-        List<String> top3 = [];
-        if (primera != null) top3.add(primera.key.trim());
-        if (segunda != null) top3.add(segunda.key.trim());
-        if (tercera != null) top3.add(tercera.key.trim());
-
-        int rangoUsuario = 3;
-        String mensajeUsuario = "Tus resultados indican que tu perfil presenta algunas diferencias respecto a la carrera seleccionada. Sin embargo, esto no determina tu capacidad de éxito.\n\nEn breve, recibirás retroalimentación personalizada por parte del Director de la carrera.";
-
-        if (carreraElegida.isNotEmpty && top3.contains(carreraElegida)) {
-          rangoUsuario = 1;
-          mensajeUsuario = "¡Excelente elección!\n\nDe acuerdo con tus resultados, tu perfil de intereses y aptitudes es altamente congruente con la carrera que seleccionaste. Esto indica que cuentas con características que favorecen tu desempeño y desarrollo profesional en esta área.\n\nTe animamos a continuar con entusiasmo este camino formativo.";
-        } else if (_areaAfin(carreraElegida, top3)) {
-          rangoUsuario = 2;
-          mensajeUsuario = "Tu perfil se encuentra alineado al área profesional que elegiste.\n\nLos resultados muestran que tus intereses y aptitudes se relacionan con esta carrera y con otras del mismo campo disciplinar. Esto significa que estás considerando un ámbito acorde con tus fortalezas.\n\nSi lo deseas, podrás explorar las distintas opciones disponibles dentro de esta área para tomar una decisión informada.";
-        }
-
-        String pronosticoDesercion = rangoUsuario == 1 ? "Bajo" : (rangoUsuario == 2 ? "Medio" : "Alto");
-
-        puntajesPorCarrera.forEach((carrera, puntaje) {
-          final valor = (puntaje is num) ? puntaje.toDouble() : 0.0;
-          final fila = [
-            datosUsuario['folio'],
-            datosUsuario['nombre'],
-            datosUsuario['correo'],
-            datosUsuario['grupo'],
-            fecha,
-            hora,
-            carrera,
-            valor,
-            primera?.key ?? '',
-            primera?.value.toStringAsFixed(1) ?? '',
-            segunda?.key ?? '',
-            segunda?.value.toStringAsFixed(1) ?? '',
-            tercera?.key ?? '',
-            tercera?.value.toStringAsFixed(1) ?? '',
-            "Rango $rangoUsuario",
-            mensajeUsuario,
-            pronosticoDesercion,
-          ];
-          fila.addAll(otrasCarrerasList);
-          sheet.appendRow(fila);
-        });
+      for (var row in rowsData) {
+        sheet.appendRow(row);
       }
 
       final bytes = excel.encode();
@@ -316,10 +397,18 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
     );
 
     if (confirmacion == true) {
-      await borrarRespuestas();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Todos los registros fueron borrados")),
-      );
+      try {
+        await borrarRespuestas();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Todos los registros fueron borrados")),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Error al borrar los datos: $e")),
+        );
+      }
     }
   }
 
@@ -344,10 +433,18 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
     );
 
     if (confirmacion == true) {
-      await borrarUsuarios();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Usuarios borrados (excepto admins)")),
-      );
+      try {
+        await borrarUsuarios();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Usuarios borrados (excepto admins)")),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Error al borrar usuarios: $e")),
+        );
+      }
     }
   }
 
@@ -407,6 +504,7 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
               onChanged: (value) {
                 setState(() {
                   busqueda = value.toLowerCase();
+                  _currentPage = 0; // Resetear página al buscar
                 });
               },
               decoration: InputDecoration(
@@ -552,7 +650,7 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                       items: gruposDisponibles.map((g) {
                                         return DropdownMenuItem(value: g, child: Text(g, overflow: TextOverflow.ellipsis));
                                       }).toList(),
-                                      onChanged: (v) { if (v != null) setState(() { _filtroGrupo = v; }); },
+                                      onChanged: (v) { if (v != null) setState(() { _filtroGrupo = v; _currentPage = 0; }); },
                                     ),
                                   ),
                                 ),
@@ -570,7 +668,7 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                       items: ['Riesgo (Alto - Bajo)', 'Riesgo (Bajo - Alto)', 'Nombre (A-Z)', 'Nombre (Z-A)'].map((o) {
                                         return DropdownMenuItem(value: o, child: Text(o, overflow: TextOverflow.ellipsis));
                                       }).toList(),
-                                      onChanged: (v) { if (v != null) setState(() { _ordenamiento = v; }); },
+                                      onChanged: (v) { if (v != null) setState(() { _ordenamiento = v; _currentPage = 0; }); },
                                     ),
                                   ),
                                 ),
@@ -581,12 +679,12 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                         const SizedBox(height: 10),
                         if (filtrados.isEmpty)
                           const Expanded(child: Center(child: Text('No hay alumnos que coincidan.')))
-                        else
+                        else ...[
                           Expanded(
                             child: ListView.builder(
-                              itemCount: filtrados.length,
+                              itemCount: filtrados.skip(_currentPage * _itemsPerPage).take(_itemsPerPage).length,
                               itemBuilder: (context, index) {
-                                final d = filtrados[index];
+                                final d = filtrados.skip(_currentPage * _itemsPerPage).take(_itemsPerPage).toList()[index];
                                 final rUsuario = d['rango'] as int;
                                 final pronostico = rUsuario == 1 ? "Bajo" : (rUsuario == 2 ? "Medio" : "Alto");
                                 final pronosticoColor = rUsuario == 1 ? Colors.greenAccent : (rUsuario == 2 ? Colors.orangeAccent : Colors.redAccent);
@@ -697,6 +795,39 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                               },
                             ),
                           ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(Icons.chevron_left),
+                                  onPressed: _currentPage > 0
+                                      ? () {
+                                          setState(() {
+                                            _currentPage--;
+                                          });
+                                        }
+                                      : null,
+                                ),
+                                Text(
+                                  'Página ${_currentPage + 1} de ${(filtrados.length / _itemsPerPage).ceil() == 0 ? 1 : (filtrados.length / _itemsPerPage).ceil()}',
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.chevron_right),
+                                  onPressed: _currentPage < (filtrados.length / _itemsPerPage).ceil() - 1
+                                      ? () {
+                                          setState(() {
+                                            _currentPage++;
+                                          });
+                                        }
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ]
                       ],
                     );
                   },

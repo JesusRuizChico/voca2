@@ -67,14 +67,16 @@ class _ResultadosPageState extends State<ResultadosPage> {
       if (rawPuntajes != null && rawPuntajes is Map) {
         final puntajes = Map<String, dynamic>.from(rawPuntajes);
 
-        puntajes.forEach((carrera, puntaje) {
+        puntajes.forEach((originalCarrera, puntaje) {
+          String carrera = originalCarrera.replaceAll('Mecatrónica- Área', 'Mecatrónica, Área');
           final double valor = (puntaje as num?)?.toDouble() ?? 0.0;
           if (valor <= 0) return;
           acumulador[carrera] = (acumulador[carrera] ?? 0) + valor;
         });
 
-        for (String carrera in puntajes.keys) {
-          final respuestasCrudas = data[carrera];
+        for (String originalCarrera in puntajes.keys) {
+          String carrera = originalCarrera.replaceAll('Mecatrónica- Área', 'Mecatrónica, Área');
+          final respuestasCrudas = data[originalCarrera];
           if (respuestasCrudas != null && respuestasCrudas is List) {
             final respuestas = List<Map<String, dynamic>>.from(respuestasCrudas);
             respuestasPorCat[carrera] = respuestasPorCat[carrera] ?? [];
@@ -91,10 +93,14 @@ class _ResultadosPageState extends State<ResultadosPage> {
 
     // Calcular Rango
     final listaOrdenada = acumulador.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    
+    String normalizeCarrera(String c) {
+      return c.toLowerCase().replaceAll(RegExp(r'[^a-z0-9áéíóúüñ]'), '');
+    }
+
     int posicionCarrera = 999;
+    String carreraElegidaNormalizada = normalizeCarrera(carreraElegida);
     for (int i = 0; i < listaOrdenada.length; i++) {
-      if (listaOrdenada[i].key.trim().toLowerCase() == carreraElegida.trim().toLowerCase()) {
+      if (normalizeCarrera(listaOrdenada[i].key) == carreraElegidaNormalizada) {
         posicionCarrera = i + 1;
         break;
       }
@@ -107,18 +113,22 @@ class _ResultadosPageState extends State<ResultadosPage> {
       int totalCarreras = carrerasSnap.docs.isNotEmpty ? carrerasSnap.docs.length : listaOrdenada.length;
       if (totalCarreras == 0) totalCarreras = 1;
 
-      double porcentaje = (posicionCarrera / totalCarreras) * 100;
-
       final doc = await FirebaseFirestore.instance.collection('configuracion').doc('estratos_config').get();
       if (doc.exists && doc.data() != null && doc.data()!['estratos'] != null) {
         List<dynamic> estratos = doc.data()!['estratos'];
         
+        if (posicionCarrera == 999) {
+          posicionCarrera = totalCarreras;
+        }
+
         if (estratos.isNotEmpty) {
+          estratos.sort((a, b) => (a['limitePorcentaje'] as num).compareTo(b['limitePorcentaje'] as num));
           mensajeCalc = "Tu carrera no figuró entre los primeros resultados. En breve, el asesor se comunicará contigo para brindarte retroalimentación.";
           
           for (var e in estratos) {
             double limite = (e['limitePorcentaje'] as num).toDouble();
-            if (porcentaje <= limite) {
+            int posMax = ((limite / 100) * totalCarreras).ceil();
+            if (posicionCarrera <= posMax) {
               mensajeCalc = e['mensaje'] ?? mensajeCalc;
               break;
             }
