@@ -34,6 +34,8 @@ class _EncuestaPageState extends State<EncuestaPage> {
   int _paginaActual = 0;
   final int _preguntasPorPagina = 5;
   final ScrollController _scrollController = ScrollController();
+  
+  DateTime? _tiempoInicio;
 
   @override
   void initState() {
@@ -73,10 +75,16 @@ class _EncuestaPageState extends State<EncuestaPage> {
           (_puntajesPorCarrera[categoria] ?? 0) + (peso * valorRespuesta);
     }
 
+    int tiempoTomado = 0;
+    if (_tiempoInicio != null) {
+      tiempoTomado = DateTime.now().difference(_tiempoInicio!).inSeconds;
+    }
+
     await FirebaseFirestore.instance.collection('respuestas').add({
       'usuarioId': widget.uidUsuario,
       'encuestaId': widget.encuestaId,
       'fecha': Timestamp.now(),
+      'tiempoSegundos': tiempoTomado,
       'puntajesPorCarrera': _puntajesPorCarrera,
       ..._respuestasPorCarrera,
     });
@@ -235,6 +243,7 @@ class _EncuestaPageState extends State<EncuestaPage> {
                   onPressed: () {
                     setState(() {
                       mostrarIntroduccion = false;
+                      _tiempoInicio = DateTime.now();
                     });
                   },
                   style: ElevatedButton.styleFrom(

@@ -31,9 +31,9 @@ dependencies:
   flutter:
     sdk: flutter
   provider: ^6.1.2
-  firebase_core: ^2.24.2
-  firebase_auth: ^4.17.4
-  cloud_firestore: ^4.13.4
+  firebase_core: ^4.11.0
+  firebase_auth: ^6.5.4
+  cloud_firestore: ^6.6.0
   fl_chart: ^0.65.0
   intl: ^0.18.1
   excel: ^2.1.0
@@ -42,7 +42,8 @@ dependencies:
   share_plus: ^10.0.0
   file_picker: ^8.0.0
   dropdown_button2: ^1.8.9
-  
+  pdf: ^3.11.1
+  printing: ^5.13.1  
 
 
   # The following adds the Cupertino Icons font to your application.
@@ -50,6 +51,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   msix: ^3.16.12
   http: ^1.6.0
+  screenshot: ^3.0.0
 
 dev_dependencies:
   flutter_test:

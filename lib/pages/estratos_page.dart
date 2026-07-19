@@ -116,17 +116,22 @@ class _EstratosPageState extends State<EstratosPage> {
   }
 
   String _calcularPosicionesTexto(int index) {
-    double minPorcentaje = index == 0 ? 0.0 : _estratos[index - 1]['limitePorcentaje'];
+    int posMin;
+    if (index == 0) {
+      posMin = 1;
+    } else {
+      double prevMaxPorcentaje = _estratos[index - 1]['limitePorcentaje'];
+      int prevPosMax = ((prevMaxPorcentaje / 100) * _totalCarreras).ceil();
+      posMin = prevPosMax + 1;
+    }
+
     double maxPorcentaje = _estratos[index]['limitePorcentaje'];
-    
-    int posMin = ((minPorcentaje / 100) * _totalCarreras).floor() + 1;
-    if (posMin > _totalCarreras) posMin = _totalCarreras;
-    
     int posMax = ((maxPorcentaje / 100) * _totalCarreras).ceil();
     if (posMax > _totalCarreras) posMax = _totalCarreras;
+    if (posMin > _totalCarreras) posMin = _totalCarreras;
     
     if (posMin > posMax) {
-      return "Sin lugares (traslape)";
+      return "Estrato muy pequeño (sin lugares extra)";
     }
     if (posMin == posMax) {
       return "Equivale a quedar exactamente en la posición $posMin";

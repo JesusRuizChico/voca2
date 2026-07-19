@@ -29,6 +29,14 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
     return c.toLowerCase().replaceAll(RegExp(r'[^a-z0-9áéíóúüñ]'), '');
   }
 
+  String _toTitleCase(String text) {
+    if (text.isEmpty) return text;
+    return text.trim().toLowerCase().split(RegExp(r'\s+')).map((word) {
+      if (word.isEmpty) return '';
+      return word[0].toUpperCase() + word.substring(1);
+    }).join(' ');
+  }
+
   Future<List<Map<String, dynamic>>> _procesarDatos(List<QueryDocumentSnapshot> respuestas) async {
     Map<String, List<QueryDocumentSnapshot>> respuestasPorUsuario = {};
     for (var doc in respuestas) {
@@ -163,12 +171,13 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
 
       listaFinal.add({
         'uId': uId,
-        'nombre': userData['nombre'] ?? 'Desconocido',
+        'nombre': _toTitleCase(userData['nombre'] ?? 'Desconocido'),
         'correo': userData['correo'] ?? 'Sin correo',
         'folio': userData['folio'] ?? 'Sin folio',
         'grupo': grupoUsuario,
         'rango': rUsuario,
         'mensajeUsuario': mensajeUsuario,
+        'tiempoSegundos': data['tiempoSegundos'] ?? 0,
         'docValido': docValido,
         'respuestas': respuestasUsuario,
         'top3': top3,
@@ -263,16 +272,22 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
     }
   }
 
+  List<Map<String, dynamic>>? _cachedDatos;
+
   Future<void> _exportarDatos() async {
     try {
+      if (_cachedDatos == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Por favor espera a que carguen los datos en la pantalla...')),
+        );
+        return;
+      }
+      
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Generando archivo Excel, por favor espere...')),
+        const SnackBar(content: Text('Generando archivo Excel instantáneamente...')),
       );
 
-      final querySnapshot =
-          await FirebaseFirestore.instance.collection('respuestas').get();
-      
-      final datosLimpios = await _procesarDatos(querySnapshot.docs);
+      final datosLimpios = _cachedDatos!;
 
       final excel = Excel.createExcel();
       final sheet = excel['Datos'];
@@ -298,6 +313,11 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
         int rangoUsuario = dato['rango'] as int;
         String mensajeUsuario = dato['mensajeUsuario'] ?? "Tu carrera no figuró entre los primeros resultados. En breve, el asesor se comunicará contigo para brindarte retroalimentación.";
 
+        int tiempoSegundos = dato['tiempoSegundos'] as int;
+        String tiempoFormateado = tiempoSegundos > 0 
+            ? '${(tiempoSegundos ~/ 60).toString().padLeft(2, '0')}:${(tiempoSegundos % 60).toString().padLeft(2, '0')}'
+            : 'N/A';
+
         String pronosticoDesercion = rangoUsuario == 1 ? "Bajo" : (rangoUsuario == 2 ? "Medio" : "Alto");
 
         List<dynamic> fila = [
@@ -307,6 +327,7 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
           dato['grupo'],
           fecha,
           hora,
+          tiempoFormateado,
           "Rango $rangoUsuario",
           pronosticoDesercion,
           mensajeUsuario,
@@ -328,6 +349,7 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
         "Grupo",
         "Fecha",
         "Hora",
+        "Tiempo de Respuesta",
         "Rango",
         "Pronóstico de Deserción",
         "Mensaje Rango",
@@ -347,12 +369,21 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
       final bytes = excel.encode();
 
       if (Platform.isWindows) {
-        final dir =
-            Directory("${Platform.environment['USERPROFILE']}\\Documents\\");
+        final dir = Directory("${Platform.environment['USERPROFILE']}\\Documents\\");
         if (!dir.existsSync()) {
           dir.createSync(recursive: true);
         }
-        final filePath = p.join(dir.path, "datos_encuestas.xlsx");
+        
+        String baseName = "datos_encuestas";
+        String extension = ".xlsx";
+        String filePath = p.join(dir.path, "$baseName$extension");
+        int counter = 1;
+
+        while (File(filePath).existsSync()) {
+          filePath = p.join(dir.path, "$baseName($counter)$extension");
+          counter++;
+        }
+
         File(filePath)
           ..createSync(recursive: true)
           ..writeAsBytesSync(bytes!);
@@ -362,7 +393,17 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
         );
       } else if (Platform.isAndroid) {
         final tempDir = await getTemporaryDirectory();
-        final filePath = "${tempDir.path}/datos_encuestas.xlsx";
+        
+        String baseName = "datos_encuestas";
+        String extension = ".xlsx";
+        String filePath = "${tempDir.path}/$baseName$extension";
+        int counter = 1;
+
+        while (File(filePath).existsSync()) {
+          filePath = "${tempDir.path}/$baseName($counter)$extension";
+          counter++;
+        }
+
         File(filePath)
           ..createSync(recursive: true)
           ..writeAsBytesSync(bytes!);
@@ -602,6 +643,11 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                     if (!asyncSnapshot.hasData) return const Center(child: CircularProgressIndicator());
 
                     List<Map<String, dynamic>> datosBase = asyncSnapshot.data!;
+                    
+                    // Guardar en caché para la exportación instantánea
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      _cachedDatos = datosBase;
+                    });
 
                     Set<String> gruposSet = {'Todos'};
                     for (var d in datosBase) {
@@ -709,7 +755,24 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text('${nombre}', style: const TextStyle(color: Color(0xFF27096E), fontWeight: FontWeight.bold, fontSize: 17)),
-                                        Text('${respuestasUsuario.length} respuestas', style: const TextStyle(color: Color(0xFF4BA0F0), fontWeight: FontWeight.w600, fontSize: 14)),
+                                        Row(
+                                          children: [
+                                            Text('${respuestasUsuario.length} respuestas', style: const TextStyle(color: Color(0xFF4BA0F0), fontWeight: FontWeight.w600, fontSize: 14)),
+                                            const SizedBox(width: 15),
+                                            Row(
+                                              children: [
+                                                const Icon(Icons.timer_outlined, size: 16, color: Colors.black54),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  (d['tiempoSegundos'] as int) > 0 
+                                                    ? '${((d['tiempoSegundos'] as int) ~/ 60).toString().padLeft(2, '0')}:${((d['tiempoSegundos'] as int) % 60).toString().padLeft(2, '0')} min'
+                                                    : 'N/A',
+                                                  style: const TextStyle(color: Colors.black54, fontSize: 13, fontWeight: FontWeight.w500),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
                                         const SizedBox(height: 8),
                                         Row(
                                           children: [

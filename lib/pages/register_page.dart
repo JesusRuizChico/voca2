@@ -137,6 +137,14 @@ class _RegisterPageState extends State<RegisterPage> {
     return 'La Universidad Tecnológica de San Juan del Río, Querétaro con domicilio en Avenida La Palma Número 125...';
   }
 
+  String _toTitleCase(String text) {
+    if (text.isEmpty) return text;
+    return text.trim().toLowerCase().split(RegExp(r'\s+')).map((word) {
+      if (word.isEmpty) return '';
+      return word[0].toUpperCase() + word.substring(1);
+    }).join(' ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
@@ -483,13 +491,11 @@ class _RegisterPageState extends State<RegisterPage> {
                             ),
                           ),
                           onPressed: () async {
-                            final nombreCompleto =
-                                "${apellidoPaternoController.text.trim()} ${apellidoMaternoController.text.trim()} ${nombresController.text.trim()}";
-                            final apellidoPaterno =
-                                apellidoPaternoController.text.trim();
-                            final apellidoMaterno =
-                                apellidoMaternoController.text.trim();
-                            final nombres = nombresController.text.trim();
+                            final apellidoPaterno = _toTitleCase(apellidoPaternoController.text);
+                            final apellidoMaterno = _toTitleCase(apellidoMaternoController.text);
+                            final nombres = _toTitleCase(nombresController.text);
+                            final nombreCompleto = "$apellidoPaterno $apellidoMaterno $nombres".trim();
+                            
                             final email = emailController.text.trim();
                             final telefono = telefonoController.text.trim();
                             final carrera = carreraSeleccionada ?? '';

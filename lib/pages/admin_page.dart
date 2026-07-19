@@ -10,6 +10,7 @@ import 'login_page.dart';
 import 'carreras_page.dart';
 import 'aviso_privacidad_page.dart';
 import 'estratos_page.dart';
+import 'estadisticas_page.dart';
 
 class AdminPage extends StatelessWidget {
   const AdminPage({super.key});
@@ -24,6 +25,33 @@ class AdminPage extends StatelessWidget {
     Color.fromARGB(255, 173, 216, 255),
     Color.fromARGB(255, 200, 232, 255),
   ];
+
+  PopupMenuItem<String> _buildMenuItem(String value, IconData icon, String text) {
+    return PopupMenuItem<String>(
+      value: value,
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF4BA0F0).withOpacity(0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: const Color(0xFF4BA0F0), size: 20),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            text,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF27096E),
+              fontSize: 15,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildTopHeader(BuildContext context) {
     final topPad = MediaQuery.of(context).padding.top < 24 ? 45.0 : MediaQuery.of(context).padding.top;
@@ -65,8 +93,11 @@ class AdminPage extends StatelessWidget {
                 ),
               ),
               PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert, color: Colors.white),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                icon: const Icon(Icons.menu, color: Colors.white, size: 28),
+                offset: const Offset(0, 50),
+                color: Colors.white,
+                elevation: 10,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                 onSelected: (value) {
                   if (value == 'usuarios') {
                     Navigator.push(context, MaterialPageRoute(builder: (_) => const UsuariosPage()));
@@ -78,14 +109,19 @@ class AdminPage extends StatelessWidget {
                     Navigator.push(context, MaterialPageRoute(builder: (_) => const AvisoPrivacidadPage()));
                   } else if (value == 'estratos') {
                     Navigator.push(context, MaterialPageRoute(builder: (_) => const EstratosPage()));
+                  } else if (value == 'estadisticas') {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const EstadisticasPage()));
                   }
                 },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'usuarios', child: Text('Usuarios', style: TextStyle(fontWeight: FontWeight.bold))),
-                  PopupMenuItem(value: 'carreras_disponibles', child: Text('Carreras Disponibles', style: TextStyle(fontWeight: FontWeight.bold))),
-                  PopupMenuItem(value: 'encuestas_contestadas', child: Text('Encuestas contestadas', style: TextStyle(fontWeight: FontWeight.bold))),
-                  PopupMenuItem(value: 'aviso_privacidad', child: Text('Aviso de Privacidad', style: TextStyle(fontWeight: FontWeight.bold))),
-                  PopupMenuItem(value: 'estratos', child: Text('Configurar Estratos', style: TextStyle(fontWeight: FontWeight.bold))),
+                itemBuilder: (context) => [
+                  _buildMenuItem('usuarios', Icons.people_outline, 'Usuarios'),
+                  _buildMenuItem('carreras_disponibles', Icons.school_outlined, 'Carreras Disponibles'),
+                  _buildMenuItem('encuestas_contestadas', Icons.assignment_outlined, 'Encuestas contestadas'),
+                  _buildMenuItem('estratos', Icons.layers_outlined, 'Configurar Estratos'),
+                  const PopupMenuDivider(),
+                  _buildMenuItem('estadisticas', Icons.bar_chart_rounded, 'Gráficas y Estadísticas'),
+                  const PopupMenuDivider(),
+                  _buildMenuItem('aviso_privacidad', Icons.privacy_tip_outlined, 'Aviso de Privacidad'),
                 ],
               ),
             ],
