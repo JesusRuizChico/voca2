@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'resultados_page.dart';
+import 'package:vocacional2/pages/student/resultados_page.dart';
 
 class EncuestaPage extends StatefulWidget {
   final String encuestaId;

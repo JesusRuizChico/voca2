@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+scikit-learn
+pandas
+google-generativeai
+pydantic
+python-dotenv
+joblib

@@ -1,0 +1,107 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\geometry{top=2.5cm, bottom=2.5cm, left=3cm, right=2.5cm}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+
+% Formato de títulos
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries\color{teal!80!black}}
+  {\chaptertitlename\ \thechapter}{20pt}{\Huge}
+
+\begin{document}
+
+% Portada
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    {\Huge \textbf{Manual de Usuario Profesional}}\\[1cm]
+    {\LARGE \textbf{Plataforma de Orientación Vocacional IA}}\\[0.5cm]
+    {\Large Interfaz Administrativa y Estudiantil}\\[3cm]
+    
+    {\Large \textbf{Manual de Operación y Procedimientos}}\\[1cm]
+    {\large \today}\\[2cm]
+    
+    \vfill
+    {\small Guía oficial para orientadores, psicólogos educativos y administradores del sistema.\\
+    Contiene directrices de uso de los tableros analíticos y el Chatbot IA.}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\chapter{Introducción General}
+Bienvenido a la Plataforma de Orientación Vocacional Inteligente. Este sistema no es una simple aplicación de encuestas, sino un entorno impulsado por Inteligencia Artificial que mapea el perfil cognitivo de un estudiante, lo cruza con sus verdaderas aspiraciones y detecta, con precisión algorítmica, los posibles factores de frustración o riesgo de deserción escolar.
+
+El sistema se divide estrictamente en dos flujos de trabajo paralelos: \textbf{El Perfil Estudiantil} (enfocado en recolección limpia de datos) y \textbf{El Perfil Administrativo} (enfocado en analítica de datos e intervención psicológica).
+
+\chapter{Manual del Alumno}
+
+\section{Primer Contacto: Registro Inicial}
+El alumno debe descargar e iniciar la aplicación. Durante el registro, el sistema solicitará un dato vital: \textbf{La Carrera Aspirada}. Este campo no debe ser llenado a la ligera, ya que el motor de IA utilizará esta información para medir el Nivel de Incongruencia al finalizar el test.
+\begin{itemize}
+    \item \textbf{Precaución:} Si el estudiante omite la carrera aspirada, el sistema de Inteligencia Artificial perderá un 40\% de efectividad en la predicción de riesgo.
+\end{itemize}
+
+\section{Ejecución de la Evaluación Psicométrica}
+Una vez dentro, el estudiante será dirigido a su Dashboard Principal. Debe iniciar la prueba vocacional.
+\begin{enumerate}
+    \item La prueba está compuesta de decenas de reactivos divididos aleatoriamente.
+    \item La aplicación de Flutter garantiza que los datos se guarden en la base de datos (Firebase) en tiempo real, previniendo pérdida de información por desconexión.
+\end{enumerate}
+
+\section{Lectura de Resultados Locales}
+Al concluir, el alumno accederá a su sección de Resultados. Observará:
+\begin{itemize}
+    \item \textbf{Top 3 de Afinidad:} Las 3 carreras para las que demostró mayor competencia real (aptitud matemática, verbal, visoespacial, etc.).
+    \item El estudiante \textbf{no} puede ver su nivel de riesgo. Esa métrica es de uso exclusivo de los psicólogos y orientadores para evitar sesgos o desmotivación.
+\end{itemize}
+
+\chapter{Manual del Administrador (Orientador)}
+
+\section{Gestión del Tablero (Dashboard)}
+Al ingresar como Administrador, la pantalla de Inicio despliega la infraestructura de control. Las funcionalidades más críticas son la revisión de encuestas y la parametrización de los modelos.
+
+\section{El Módulo de Estratos (Configuración de Riesgo)}
+El riesgo \textit{no es estático}. Un colegio de alto rendimiento puede ser más exigente que otro.
+\begin{tcolorbox}[colback=yellow!10!white,colframe=orange,title=Importante: Parametrización]
+Como Administrador, debe entrar a \textbf{Gestión de Estratos}. Aquí definirá los deciles o puntos de corte (ejemplo: Menos de 40 puntos = Riesgo Alto, de 40 a 70 = Riesgo Medio). Estos números actúan como la barrera primaria de detección que luego la Inteligencia Artificial se encargará de validar.
+\end{tcolorbox}
+
+\section{Lectura de Encuestas Contestadas}
+En esta sección, verá un listado consolidado de toda la escuela. Las tarjetas vienen codificadas por color (Verde, Amarillo, Rojo) según el puntaje de riesgo.
+Para analizar a un estudiante:
+\begin{enumerate}
+    \item Toque sobre la tarjeta del estudiante. Esto expandirá la gráfica de telaraña radial (Radar Chart), permitiéndole observar visualmente los ``picos'' de aptitud.
+    \item Presione el botón azul \textbf{Generar Diagnóstico Inteligente}. Esto conectará la App con el servidor de FastAPI.
+\end{enumerate}
+
+\chapter{Operación de la Inteligencia Artificial}
+
+\section{Interpretación del Reporte Multi-Algoritmo}
+Cuando presione ``Generar Diagnóstico'', la IA le devolverá un reporte estructurado:
+\begin{itemize}
+    \item \textbf{Alerta Temprana de Incongruencia:} Si el texto muestra ``ALERTA'', significa que el algoritmo comprobó matemáticamente que el alumno aspira a una carrera (ej. Medicina) pero sus picos de talento apuntan hacia algo opuesto (ej. Artes Plásticas).
+    \item \textbf{Bosque Aleatorio (Random Forest):} Confirma si la alerta es grave (predice frustración académica) o si es leve.
+    \item \textbf{Similitud Histórica (KNN):} Le indica cuántos estudiantes exactos a este ha atendido el sistema en el pasado. Úselos como caso de referencia.
+\end{itemize}
+
+\section{El Asistente Vocacional (Chatbot Local)}
+En la esquina inferior derecha encontrará el botón flotante del Asistente IA.
+\subsection{Modo General}
+Puede conversar normalmente con el bot preguntándole sobre teorías vocacionales, consejos psicológicos, o dinámica de grupos.
+\subsection{Modo Intercepción (Detección de Estudiantes)}
+Si usted escribe el \textbf{nombre exacto de un estudiante} (ejemplo: ``Dime de Mendoza Perez Angel Antonio''), el Chatbot bloqueará la conversación genérica y activará el \textbf{Protocolo de Intervención}.
+\begin{itemize}
+    \item El bot analizará secretamente la tarjeta del estudiante.
+    \item Evaluará si su riesgo es Alto (Estratos $>$ 2).
+    \item Le generará \textbf{Preguntas de Entrevista Crudas e Incomodas} (psicología confrontativa) que usted deberá hacerle al estudiante en su sesión de orientación cara a cara.
+\end{itemize}
+
+\end{document}

@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import '../../utils/datos_procesador.dart';
+import '../../widgets/floating_chat_button.dart';
 
-import 'add_survey_page.dart';
-import 'editar_encuesta_page.dart';
-import 'usuarios_page.dart';
-import 'encuestas_contestadas_page.dart';
-import 'login_page.dart';
-import 'carreras_page.dart';
-import 'aviso_privacidad_page.dart';
-import 'estratos_page.dart';
-import 'estadisticas_page.dart';
+import 'package:vocacional2/pages/surveys/add_survey_page.dart';
+import 'package:vocacional2/pages/surveys/editar_encuesta_page.dart';
+import 'package:vocacional2/pages/admin/usuarios_page.dart';
+import 'package:vocacional2/pages/surveys/encuestas_contestadas_page.dart';
+import 'package:vocacional2/pages/auth/login_page.dart';
+import 'package:vocacional2/pages/student/carreras_page.dart';
+import 'package:vocacional2/pages/shared/aviso_privacidad_page.dart';
+import 'package:vocacional2/pages/admin/estratos_page.dart';
+import 'package:vocacional2/pages/surveys/estadisticas_page.dart';
+import 'package:vocacional2/pages/shared/chatbot_page.dart';
 
 class AdminPage extends StatelessWidget {
   const AdminPage({super.key});
@@ -25,6 +30,55 @@ class AdminPage extends StatelessWidget {
     Color.fromARGB(255, 173, 216, 255),
     Color.fromARGB(255, 200, 232, 255),
   ];
+
+  Future<void> _entrenarIA(BuildContext context) async {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Descargando historial de respuestas...')));
+    try {
+      final respuestasSnap = await FirebaseFirestore.instance.collection('respuestas').get();
+      final perfilesProcesados = await DatosProcesador.procesarDatosEncuestas(respuestasSnap.docs);
+      
+      List<Map<String, dynamic>> datosEntrenamiento = [];
+      
+      for (var perfil in perfilesProcesados) {
+         final uId = perfil['uId'];
+         final riesgo = perfil['rango']; // 1: Bajo, 2: Medio, 3: Alto
+         final acumulador = perfil['acumulador'] as Map<String, double>;
+         
+         List<double> puntajes = [];
+         acumulador.forEach((k, v) {
+           puntajes.add(v);
+         });
+         
+         datosEntrenamiento.add({
+           "uId": uId,
+           "puntajes": puntajes,
+           "riesgo": riesgo
+         });
+      }
+      
+      if (datosEntrenamiento.length < 5) {
+         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Se requieren al menos 5 encuestas completadas para entrenar a la IA.')));
+         return;
+      }
+      
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Entrenando modelos Random Forest y KNN...')));
+      
+      final response = await http.post(
+        Uri.parse('http://127.0.0.1:8000/train_real'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({"datos": datosEntrenamiento})
+      );
+      
+      if (response.statusCode == 200) {
+        final resData = jsonDecode(response.body);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(resData['message'] ?? 'Entrenamiento exitoso')));
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error del servidor: ${response.body}')));
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error conectando a la IA: $e')));
+    }
+  }
 
   PopupMenuItem<String> _buildMenuItem(String value, IconData icon, String text) {
     return PopupMenuItem<String>(
@@ -138,11 +192,7 @@ class AdminPage extends StatelessWidget {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30), side: const BorderSide(color: Colors.white54)),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 ),
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Simulando modelo de IA... ¡Conocimiento actualizado en base al Excel!')),
-                  );
-                },
+                onPressed: () => _entrenarIA(context),
                 icon: const Icon(Icons.psychology),
                 label: const Text('Entrenar IA', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
@@ -177,6 +227,7 @@ class AdminPage extends StatelessWidget {
       },
       child: Scaffold(
         backgroundColor: const Color(0xFFF4F7FC),
+        floatingActionButton: const FloatingChatButton(isAdmin: true),
         body: Column(
           children: [
             _buildTopHeader(context),

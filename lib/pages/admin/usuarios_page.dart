@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../models/user_model.dart';
-import 'editar_usuario_page.dart';
+import '../../models/user_model.dart';
+import 'package:vocacional2/pages/admin/editar_usuario_page.dart';
 
 class UsuariosPage extends StatefulWidget {
   const UsuariosPage({super.key});

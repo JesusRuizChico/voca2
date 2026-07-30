@@ -1,12 +1,27 @@
+/// PÁGINA DE RESULTADOS Y DIAGNÓSTICOS (Encuestas Contestadas)
+/// ==============================================================
+/// Esta página es exclusiva para los administradores. Su objetivo es:
+/// 1. Mostrar a todos los estudiantes que han completado su test vocacional.
+/// 2. Procesar los resultados matemáticamente (ver DatosProcesador).
+/// 3. Conectarse con el servidor Python (FastAPI) para generar el Diagnóstico de Inteligencia Artificial
+///    que cruza Random Forest, KNN y K-Means.
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:excel/excel.dart';
-import 'dart:io';
+import 'package:intl/intl.dart';
+import 'package:excel/excel.dart' hide Border;
 import 'package:path_provider/path_provider.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'dart:io';
 import 'package:share_plus/share_plus.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
+import 'package:fl_chart/fl_chart.dart';
+import '../../utils/datos_procesador.dart';
+import '../../widgets/floating_chat_button.dart';
 
 class EncuestasContestadasPage extends StatefulWidget {
   const EncuestasContestadasPage({super.key});
@@ -24,207 +39,39 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
 
   int _currentPage = 0;
   final int _itemsPerPage = 10;
+  
+  final Map<String, dynamic> _iaInsights = {};
+  final Map<String, bool> _iaLoading = {};
+  List<Map<String, dynamic>>? _cachedDatos;
+
+  Future<List<Map<String, dynamic>>>? _currentFuture;
+  int _currentDocsLength = -1;
+
+  Future<List<Map<String, dynamic>>> _obtenerDatosMapeados(List<QueryDocumentSnapshot> docs) {
+    if (_currentFuture != null && _currentDocsLength == docs.length) {
+      return _currentFuture!;
+    }
+    _currentDocsLength = docs.length;
+    _currentFuture = _procesarDatos(docs);
+    return _currentFuture!;
+  }
 
   String normalizeCarrera(String c) {
-    return c.toLowerCase().replaceAll(RegExp(r'[^a-z0-9áéíóúüñ]'), '');
+    return DatosProcesador.normalizeCarrera(c);
   }
 
   String _toTitleCase(String text) {
-    if (text.isEmpty) return text;
-    return text.trim().toLowerCase().split(RegExp(r'\s+')).map((word) {
-      if (word.isEmpty) return '';
-      return word[0].toUpperCase() + word.substring(1);
-    }).join(' ');
+    return DatosProcesador.toTitleCase(text);
   }
+
+  Future<void> _generarDiagnosticoIA(String uId, Map<String, double> acumulador, List<MapEntry<String, double>> top3, String carreraAspirada) async {
+    // Ya no se usa a nivel global para evitar el re-renderizado de 700 elementos.
+    // La lógica se movió localmente al botón usando StatefulBuilder.
+  }
+
 
   Future<List<Map<String, dynamic>>> _procesarDatos(List<QueryDocumentSnapshot> respuestas) async {
-    Map<String, List<QueryDocumentSnapshot>> respuestasPorUsuario = {};
-    for (var doc in respuestas) {
-      final data = doc.data() as Map<String, dynamic>;
-      final usuarioId = (data['usuarioId'] ?? 'desconocido').toString();
-      respuestasPorUsuario.putIfAbsent(usuarioId, () => []).add(doc);
-    }
-
-    final usuariosMap = await _getAllUsuariosMap();
-
-    final carrerasSnap = await FirebaseFirestore.instance.collection('carreras').get();
-    int totalCarreras = carrerasSnap.docs.isNotEmpty ? carrerasSnap.docs.length : 30;
-
-    final docEstratos = await FirebaseFirestore.instance.collection('configuracion').doc('estratos_config').get();
-    List<dynamic> estratos = [];
-    if (docEstratos.exists && docEstratos.data() != null && docEstratos.data()!['estratos'] != null) {
-      estratos = docEstratos.data()!['estratos'];
-    }
-
-    List<Map<String, dynamic>> listaFinal = [];
-    for (var entry in respuestasPorUsuario.entries) {
-      String uId = entry.key;
-      final respuestasUsuario = entry.value;
-      var userData = usuariosMap[uId] ?? {
-        'nombre': 'Usuario no encontrado',
-        'correo': 'Sin correo',
-        'grupo': 'No especificado',
-        'folio': 'Sin folio',
-      };
-      
-      Map<String, double> acumulador = {};
-      Map<String, List<Map<String, dynamic>>> respuestasPorCarrera = {};
-      
-      // Ordenar las respuestas por fecha descendente (más reciente primero)
-      respuestasUsuario.sort((a, b) {
-        final dataA = a.data() as Map<String, dynamic>;
-        final dataB = b.data() as Map<String, dynamic>;
-        final fechaA = dataA['fecha'] as Timestamp?;
-        final fechaB = dataB['fecha'] as Timestamp?;
-        if (fechaA == null || fechaB == null) return 0;
-        return fechaB.compareTo(fechaA);
-      });
-
-      // Buscar el documento válido más reciente (que no tenga la falla de preguntas duplicadas)
-      QueryDocumentSnapshot? docValido;
-      for (var doc in respuestasUsuario) {
-        final data = doc.data() as Map<String, dynamic>;
-        bool tieneDuplicados = false;
-        final puntajesPorCarrera = data['puntajesPorCarrera'] as Map<String, dynamic>?;
-        
-        if (puntajesPorCarrera != null) {
-          for (var carrera in puntajesPorCarrera.keys) {
-            final respCrudas = data[carrera];
-            if (respCrudas != null && respCrudas is List) {
-              Set<String> preguntasVistas = {};
-              for (var r in respCrudas) {
-                if (r is Map) {
-                  final p = r['pregunta']?.toString() ?? '';
-                  if (preguntasVistas.contains(p)) {
-                    tieneDuplicados = true;
-                    break;
-                  }
-                  preguntasVistas.add(p);
-                }
-              }
-            }
-            if (tieneDuplicados) break;
-          }
-        }
-        
-        if (!tieneDuplicados) {
-          docValido = doc;
-          break;
-        }
-      }
-
-      // Si por alguna razón todos tienen duplicados, usamos el más reciente
-      docValido ??= respuestasUsuario.first;
-
-      final data = docValido.data() as Map<String, dynamic>;
-      final puntajesPorCarrera = data['puntajesPorCarrera'] as Map<String, dynamic>?;
-      
-      if (puntajesPorCarrera != null) {
-        puntajesPorCarrera.forEach((originalCarrera, puntaje) {
-          String carrera = originalCarrera.replaceAll('Mecatrónica- Área', 'Mecatrónica, Área');
-          final valorDouble = (puntaje is num) ? puntaje.toDouble() : 0.0;
-          acumulador[carrera] = (acumulador[carrera] ?? 0.0) + valorDouble;
-
-          final respCrudas = data[originalCarrera];
-          if (respCrudas != null && respCrudas is List) {
-            respuestasPorCarrera[carrera] = List<Map<String, dynamic>>.from(respCrudas);
-          }
-        });
-      }
-
-      final top3Afinidades = acumulador.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-      final top3 = top3Afinidades.take(3).toList();
-
-      String grupoUsuario = userData['grupo']?.toString().trim() ?? '';
-      
-      int posicionCarrera = 999;
-      String grupoNormalizado = normalizeCarrera(grupoUsuario);
-      for (int i = 0; i < top3Afinidades.length; i++) {
-        if (normalizeCarrera(top3Afinidades[i].key) == grupoNormalizado) {
-          posicionCarrera = i + 1;
-          break;
-        }
-      }
-
-      if (posicionCarrera == 999) {
-        posicionCarrera = totalCarreras;
-      }
-
-      int rUsuario = estratos.isNotEmpty ? estratos.length : 3;
-      String mensajeUsuario = "Tu carrera no figuró entre los primeros resultados. En breve, el asesor se comunicará contigo para brindarte retroalimentación.";
-      
-      if (estratos.isNotEmpty) {
-        estratos.sort((a, b) => (a['limitePorcentaje'] as num).compareTo(b['limitePorcentaje'] as num));
-        for (int i = 0; i < estratos.length; i++) {
-          double limite = (estratos[i]['limitePorcentaje'] as num).toDouble();
-          int posMax = ((limite / 100) * totalCarreras).ceil();
-          if (posicionCarrera <= posMax) {
-            rUsuario = i + 1;
-            mensajeUsuario = estratos[i]['mensaje'] ?? mensajeUsuario;
-            break;
-          }
-        }
-      } else {
-        if (posicionCarrera <= 3) rUsuario = 1;
-        else if (posicionCarrera <= 10) rUsuario = 2;
-      }
-
-      listaFinal.add({
-        'uId': uId,
-        'nombre': _toTitleCase(userData['nombre'] ?? 'Desconocido'),
-        'correo': userData['correo'] ?? 'Sin correo',
-        'folio': userData['folio'] ?? 'Sin folio',
-        'grupo': grupoUsuario,
-        'rango': rUsuario,
-        'mensajeUsuario': mensajeUsuario,
-        'tiempoSegundos': data['tiempoSegundos'] ?? 0,
-        'docValido': docValido,
-        'respuestas': respuestasUsuario,
-        'top3': top3,
-        'acumulador': acumulador,
-        'respuestasPorCarrera': respuestasPorCarrera,
-      });
-    }
-    return listaFinal;
-  }
-
-
-
-
-  Future<Map<String, Map<String, String>>> _getAllUsuariosMap() async {
-    final doc = await FirebaseFirestore.instance.collection('usuarios').get();
-    Map<String, Map<String, String>> usuariosData = {};
-    for (var d in doc.docs) {
-      final data = d.data();
-      usuariosData[d.id] = {
-        'nombre': data['nombre'] ?? 'Usuario sin nombre',
-        'correo': data['correo'] ?? 'Sin correo',
-        'grupo': data['grupo'] ?? 'No especificado',
-        'folio': data['folio']?.toString() ?? 'Sin folio',
-      };
-    }
-    return usuariosData;
-  }
-
-  Future<Map<String, String>> _getDatosUsuario(String usuarioId) async {
-    final doc = await FirebaseFirestore.instance
-        .collection('usuarios')
-        .doc(usuarioId)
-        .get();
-    if (doc.exists && doc.data() != null) {
-      return {
-        'nombre': doc.data()!['nombre'] ?? 'Usuario sin nombre',
-        'correo': doc.data()!['correo'] ?? 'Sin correo',
-        'grupo': doc.data()!['grupo'] ?? 'No especificado',
-        'folio': doc.data()!['folio']?.toString() ?? 'Sin folio',
-      };
-    }
-    return {
-      'nombre': 'Usuario no encontrado',
-      'correo': 'Sin correo',
-      'grupo': 'No especificado',
-      'folio': 'Sin folio',
-    };
+    return DatosProcesador.procesarDatosEncuestas(respuestas);
   }
 
   Future<void> borrarRespuestas() async {
@@ -271,8 +118,6 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
       await batch.commit();
     }
   }
-
-  List<Map<String, dynamic>>? _cachedDatos;
 
   Future<void> _exportarDatos() async {
     try {
@@ -341,7 +186,6 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
         rowsData.add(fila);
       }
 
-      // Headers dinámicos
       List<String> headers = [
         "Folio",
         "Nombre",
@@ -545,7 +389,7 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
               onChanged: (value) {
                 setState(() {
                   busqueda = value.toLowerCase();
-                  _currentPage = 0; // Resetear página al buscar
+                  _currentPage = 0;
                 });
               },
               decoration: InputDecoration(
@@ -638,15 +482,13 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                 if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
 
                 return FutureBuilder<List<Map<String, dynamic>>>(
-                  future: _procesarDatos(snapshot.data!.docs),
+                  future: _obtenerDatosMapeados(snapshot.data!.docs),
                   builder: (context, asyncSnapshot) {
                     if (!asyncSnapshot.hasData) return const Center(child: CircularProgressIndicator());
 
                     List<Map<String, dynamic>> datosBase = asyncSnapshot.data!;
-                    
-                    // Guardar en caché para la exportación instantánea
                     WidgetsBinding.instance.addPostFrameCallback((_) {
-                      _cachedDatos = datosBase;
+                      if (_cachedDatos == null) setState(() => _cachedDatos = datosBase);
                     });
 
                     Set<String> gruposSet = {'Todos'};
@@ -654,11 +496,6 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                       if ((d['grupo'] as String).isNotEmpty) gruposSet.add(d['grupo'] as String);
                     }
                     List<String> gruposDisponibles = gruposSet.toList()..sort();
-                    if (!gruposDisponibles.contains(_filtroGrupo)) {
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) setState(() { _filtroGrupo = 'Todos'; });
-                      });
-                    }
 
                     List<Map<String, dynamic>> filtrados = datosBase;
                     if (busqueda.isNotEmpty) {
@@ -736,7 +573,6 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                 final pronosticoColor = rUsuario == 1 ? Colors.greenAccent : (rUsuario == 2 ? Colors.orangeAccent : Colors.redAccent);
                                 final top3 = d['top3'] as List<MapEntry<String, double>>;
                                 final acumulador = d['acumulador'] as Map<String, double>;
-                                final respuestasPorCarrera = d['respuestasPorCarrera'] as Map<String, List<Map<String, dynamic>>>;
                                 final nombre = d['nombre'];
                                 final respuestasUsuario = d['respuestas'] as List<QueryDocumentSnapshot>;
 
@@ -749,7 +585,12 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                       BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 15, offset: const Offset(0, 5)),
                                     ],
                                   ),
-                                  child: ExpansionTile(
+                                  child: StatefulBuilder(
+                                    builder: (context, setLocalState) {
+                                      bool isLoading = _iaLoading[d['uId']] ?? false;
+                                      dynamic insight = _iaInsights[d['uId']];
+                                      
+                                      return ExpansionTile(
                                     key: PageStorageKey<String>(d['uId']),
                                     title: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -759,18 +600,29 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                           children: [
                                             Text('${respuestasUsuario.length} respuestas', style: const TextStyle(color: Color(0xFF4BA0F0), fontWeight: FontWeight.w600, fontSize: 14)),
                                             const SizedBox(width: 15),
-                                            Row(
-                                              children: [
-                                                const Icon(Icons.timer_outlined, size: 16, color: Colors.black54),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  (d['tiempoSegundos'] as int) > 0 
-                                                    ? '${((d['tiempoSegundos'] as int) ~/ 60).toString().padLeft(2, '0')}:${((d['tiempoSegundos'] as int) % 60).toString().padLeft(2, '0')} min'
-                                                    : 'N/A',
-                                                  style: const TextStyle(color: Colors.black54, fontSize: 13, fontWeight: FontWeight.w500),
-                                                ),
-                                              ],
-                                            ),
+                                            if (top3.isNotEmpty)
+                                              Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                                    margin: const EdgeInsets.only(bottom: 4),
+                                                    decoration: BoxDecoration(color: const Color(0xFF4BA0F0).withOpacity(0.1), borderRadius: BorderRadius.circular(5)),
+                                                    child: Text(
+                                                      'Aspiración: ${d["grupo"]}',
+                                                      style: const TextStyle(color: Color(0xFF4BA0F0), fontSize: 13, fontWeight: FontWeight.bold),
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                                    decoration: BoxDecoration(color: const Color(0xFF27096E).withOpacity(0.1), borderRadius: BorderRadius.circular(5)),
+                                                    child: Text(
+                                                      'Carrera Afín: ${top3.first.key}',
+                                                      style: const TextStyle(color: Color(0xFF27096E), fontSize: 13, fontWeight: FontWeight.bold),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
                                           ],
                                         ),
                                         const SizedBox(height: 8),
@@ -788,6 +640,107 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                     children: [
                                       Padding(
                                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                                        child: Column(
+                                          children: [
+                                            if (insight == null)
+                                              SizedBox(
+                                                width: double.infinity,
+                                                child: ElevatedButton.icon(
+                                                  icon: isLoading 
+                                                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                                                      : const Icon(Icons.auto_awesome, color: Colors.white),
+                                                  label: Text(isLoading ? 'Consultando IA...' : 'Generar Diagnóstico IA', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                                  style: ElevatedButton.styleFrom(
+                                                    backgroundColor: const Color(0xFF27096E),
+                                                    padding: const EdgeInsets.symmetric(vertical: 12),
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))
+                                                  ),
+                                                  onPressed: isLoading ? null : () async {
+                                                    setLocalState(() => isLoading = true);
+                                                    _iaLoading[d['uId']] = true;
+                                                    try {
+                                                      List<double> puntajes = acumulador.values.toList();
+                                                      while(puntajes.length < 10) puntajes.add(0.0);
+                                                      if (puntajes.length > 10) puntajes = puntajes.sublist(0, 10);
+                                                      
+                                                      List<String> carrerasTop = top3.map((e) => e.key).toList();
+                                                      final response = await http.post(
+                                                        Uri.parse('http://127.0.0.1:8000/predict'),
+                                                        headers: {'Content-Type': 'application/json'},
+                                                        body: jsonEncode({
+                                                          'puntajes': puntajes, 
+                                                          'carreras_top': carrerasTop,
+                                                          'carrera_aspirada': d['grupo'],
+                                                          'riesgo_calculado': rUsuario // PASAMOS EL RIESGO DE FLUTTER PARA 100% ALINEACIÓN
+                                                        }),
+                                                      );
+                                                      
+                                                      if (response.statusCode == 200) {
+                                                        final resData = jsonDecode(response.body);
+                                                        setLocalState(() {
+                                                          insight = resData;
+                                                          _iaInsights[d['uId']] = resData;
+                                                        });
+                                                      }
+                                                    } catch (e) {
+                                                      print('Error en IA: $e');
+                                                    } finally {
+                                                      setLocalState(() => isLoading = false);
+                                                      _iaLoading[d['uId']] = false;
+                                                    }
+                                                  },
+                                                ),
+                                              )
+                                            else
+                                              Container(
+                                                padding: const EdgeInsets.all(16),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white,
+                                                  borderRadius: BorderRadius.circular(15),
+                                                  border: Border.all(color: const Color(0xFF27096E).withOpacity(0.3), width: 1.5),
+                                                  boxShadow: [BoxShadow(color: const Color(0xFF27096E).withOpacity(0.1), blurRadius: 10, offset: const Offset(0, 4))],
+                                                ),
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Row(
+                                                      children: const [
+                                                        Icon(Icons.auto_awesome, color: Color(0xFF27096E), size: 24),
+                                                        SizedBox(width: 8),
+                                                        Text('Diagnóstico de Inteligencia Artificial', style: TextStyle(color: Color(0xFF27096E), fontWeight: FontWeight.w900, fontSize: 17)),
+                                                      ],
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    Row(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
+                                                        Icon(Icons.warning_rounded, color: insight['riesgo'] == 2 ? Colors.orange : (insight['riesgo'] == 3 ? Colors.red : Colors.green), size: 20),
+                                                        const SizedBox(width: 8),
+                                                        Expanded(child: Text('Nivel de Riesgo (Bosque Aleatorio): ${insight['riesgo'] == 3 ? "ALTO" : (insight['riesgo'] == 2 ? "MODERADO" : "BAJO")}.', style: const TextStyle(color: Color(0xFF555555), fontSize: 14))),
+                                                      ],
+                                                    ),
+                                                    const SizedBox(height: 12),
+                                                    const Text('Diagnóstico Vocacional Multi-Algoritmo:', style: TextStyle(color: Color(0xFF555555), fontSize: 13)),
+                                                    const SizedBox(height: 4),
+                                                    Text(insight['diagnostico_gemini'] ?? 'Sin diagnóstico.', style: const TextStyle(color: Color(0xFF333333), fontSize: 15, height: 1.4)),
+                                                    const SizedBox(height: 12),
+                                                    Row(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
+                                                        const Icon(Icons.people_alt, color: Color(0xFF4BA0F0), size: 20),
+                                                        const SizedBox(width: 8),
+                                                        Expanded(child: Text('Similitud KNN: Encontramos a ${insight['vecinos_cercanos_ids'].length} estudiantes históricos con un perfil cognitivo idéntico a este.', style: const TextStyle(color: Color(0xFF555555), fontSize: 13))),
+                                                      ]
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      const Divider(height: 20, color: Colors.transparent),
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                                         child: const Text('Top 3 afinidades', style: TextStyle(color: Color(0xFF27096E), fontWeight: FontWeight.bold, fontSize: 18)),
                                       ),
                                       ...top3.map((entry) {
@@ -828,7 +781,7 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                       ...(acumulador.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).map((entry) {
                                         final carrera = entry.key;
                                         final puntaje = entry.value;
-                                        final respuestas = respuestasPorCarrera[carrera] ?? [];
+                                        final respuestas = (d['respuestasPorCarrera'] as Map<String, dynamic>)[carrera] ?? [];
 
                                         return Padding(
                                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -853,11 +806,13 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                         );
                                       }).toList(),
                                     ],
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
+                                  );
+                                }
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             child: Row(
@@ -866,11 +821,7 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
                                 IconButton(
                                   icon: const Icon(Icons.chevron_left),
                                   onPressed: _currentPage > 0
-                                      ? () {
-                                          setState(() {
-                                            _currentPage--;
-                                          });
-                                        }
+                                      ? () { setState(() { _currentPage--; }); }
                                       : null,
                                 ),
                                 Text(
@@ -900,6 +851,7 @@ class _EncuestasContestadasPageState extends State<EncuestasContestadasPage> {
           ),
         ],
       ),
+      floatingActionButton: const FloatingChatButton(isAdmin: true),
     );
   }
 }

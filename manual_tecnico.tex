@@ -1,0 +1,121 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\geometry{top=2.5cm, bottom=2.5cm, left=3cm, right=2.5cm}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{amsmath}
+
+% Estilos de código
+\lstset{
+    backgroundcolor=\color{gray!10},
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{green!60!black},
+    stringstyle=\color{orange},
+    frame=single,
+    rulecolor=\color{black!30}
+}
+
+% Formato de títulos
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries\color{blue!80!black}}
+  {\chaptertitlename\ \thechapter}{20pt}{\Huge}
+
+\begin{document}
+
+% Portada
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    {\Huge \textbf{Manual Técnico Integral}}\\[1cm]
+    {\LARGE \textbf{Sistema Vocacional Inteligente}}\\[0.5cm]
+    {\Large Integración Flutter + FastAPI + Machine Learning}\\[3cm]
+    
+    {\Large \textbf{Departamento de Ingeniería de Software}}\\[1cm]
+    {\large \today}\\[2cm]
+    
+    \vfill
+    {\small Documentación técnica confidencial y de paso de estafeta.\\
+    Este documento abarca la arquitectura completa del código, algoritmos matemáticos y despliegue.}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\chapter{Arquitectura del Sistema}
+El Sistema Vocacional Inteligente es una plataforma de arquitectura cliente-servidor distribuida. Se compone de tres capas principales altamente desacopladas:
+\begin{enumerate}
+    \item \textbf{Capa de Presentación (Frontend):} Desarrollada en Flutter (Dart). Utiliza el patrón de manejo de estado basado en \texttt{setState} y controladores locales para componentes dinámicos, y se comunica mediante protocolo HTTP REST.
+    \item \textbf{Capa Analítica (Backend IA):} Desarrollada en Python utilizando el framework FastAPI. Esta capa no almacena estado persistente de los usuarios; actúa como un motor de inferencia matemática puro.
+    \item \textbf{Capa de Persistencia (Base de Datos):} Soportada por Firebase Cloud Firestore (NoSQL), que permite sincronización en tiempo real y persistencia en la nube sin necesidad de un backend tradicional CRUD.
+\end{enumerate}
+
+\chapter{Frontend: Estructura Flutter}
+El proyecto Flutter se ha modularizado mediante un diseño impulsado por dominios (Domain-Driven Design). 
+La raíz principal de la UI reside en \texttt{lib/pages/}, dividida de la siguiente manera:
+
+\section{Dominios del Negocio}
+\begin{itemize}
+    \item \textbf{\texttt{auth/}:} Contiene \texttt{login\_page.dart}, \texttt{register\_page.dart} e \texttt{inicio.dart}. Se encarga de la inyección del token JWT de Firebase Auth.
+    \item \textbf{\texttt{admin/}:} Contiene los dashboards administrativos. El archivo \texttt{estratos\_page.dart} es crítico ya que define los deciles dinámicos que dictan el Nivel de Riesgo antes de pasarlo a la IA.
+    \item \textbf{\texttt{student/}:} Interfaces ligeras. \texttt{encuesta\_page.dart} compila el test psicométrico en un mapa de valores enteros.
+    \item \textbf{\texttt{surveys/}:} Contiene el \texttt{encuestas\_contestadas\_page.dart}, que actúa como el puente principal entre los resultados locales de Firestore y el motor de FastAPI mediante peticiones POST.
+    \item \textbf{\texttt{shared/}:} Controles globales como \texttt{chatbot\_page.dart}. El Chatbot intercepta cadenas de texto; si detecta el nombre de un alumno, realiza inferencia local en la BD antes de consultar a Python.
+\end{itemize}
+
+\chapter{Backend IA: Algoritmos y Matemáticas}
+El núcleo analítico (\texttt{backend\_ia/main.py}) expone endpoints POST consumidos por Flutter. A diferencia de un sistema experto clásico, utiliza algoritmos de Machine Learning entrenados estocásticamente.
+
+\section{Bosque Aleatorio (Random Forest)}
+El modelo predice el nivel de riesgo y la viabilidad del perfil. 
+Random Forest construye $N$ árboles de decisión (por defecto $N=100$) en tiempo de entrenamiento. Para una entrada $x$ (vector de 10 aptitudes), la predicción de riesgo $R$ es la moda estadística de las predicciones de cada árbol:
+\begin{equation}
+    \hat{R} = \text{mode}\{h_1(x), h_2(x), \dots, h_{100}(x)\}
+\end{equation}
+Este algoritmo mitiga la varianza de los perfiles estudiantiles y evita el sobreajuste.
+
+\section{K-Nearest Neighbors (KNN)}
+Se utiliza para encontrar los $k=5$ perfiles históricos más similares. 
+Sea $x$ el estudiante actual y $y$ un estudiante histórico, la métrica base es la Distancia Euclidiana en $\mathbb{R}^{10}$:
+\begin{equation}
+    d(x,y) = \sqrt{\sum_{i=1}^{10} (x_i - y_i)^2}
+\end{equation}
+El algoritmo extrae los 5 vectores con el menor valor $d$, inyectándolos en el prompt generativo del diagnóstico.
+
+\section{K-Means Clustering}
+Utilizado para segmentación poblacional no supervisada. Agrupa a los estudiantes en conjuntos disjuntos $S = \{S_1, S_2\}$, minimizando la suma de varianzas intracluster. Esto permite al orientador saber si el estudiante tiene un perfil ``Estadísticamente Normal'' o ``Atípico''.
+
+\chapter{Estructura de Base de Datos}
+La estructura de Firestore consta de las siguientes colecciones principales:
+\begin{itemize}
+    \item \textbf{\texttt{usuarios}:} Documentos con ID igual al UID de Authentication. Guarda nombre, email, rol (admin/alumno), y carrera aspirada.
+    \item \textbf{\texttt{respuestas}:} Almacena subcolecciones con los puntajes procesados de las encuestas finalizadas, mapeando las 10 categorías con sus valores acumulados.
+    \item \textbf{\texttt{configuracion}:} (Específicamente el documento \texttt{estratos}) Almacena los porcentajes de corte paramétricos para Alto, Medio y Bajo riesgo.
+\end{itemize}
+
+\chapter{Despliegue y Mantenimiento}
+
+\section{Regeneración de Modelos IA}
+Si se pierde la carpeta de modelos, el servidor FastAPI lanzará error 500. Para compilar nuevos modelos base:
+\begin{lstlisting}[language=bash]
+cd backend_ia
+pip install -r requirements.txt
+python train_models.py
+\end{lstlisting}
+Esto compilará los archivos \texttt{.pkl} (Pickle) en disco.
+
+\section{Ejecución en Producción}
+El backend se levanta con uvicorn:
+\begin{lstlisting}[language=bash]
+python main.py
+\end{lstlisting}
+El frontend de Flutter debe apuntar a la IP correcta del servidor si se despliega en red local o nube, modificando las variables HTTP en \texttt{encuestas\_contestadas\_page.dart} y \texttt{chatbot\_page.dart}.
+
+\end{document}

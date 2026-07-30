@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:vocacional2/pages/shared/chatbot_page.dart';
+import '../../widgets/floating_chat_button.dart';
 
-import 'encuesta_page.dart';
-import 'resultados_page.dart';
-import 'login_page.dart';
+import 'package:vocacional2/pages/student/encuesta_page.dart';
+import 'package:vocacional2/pages/student/resultados_page.dart';
+import 'package:vocacional2/pages/auth/login_page.dart';
+import 'package:vocacional2/pages/shared/chatbot_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -54,6 +57,7 @@ class _HomePageState extends State<HomePage> {
       },
       child: Scaffold(
         backgroundColor: const Color(0xFFF4F7FC),
+        floatingActionButton: const FloatingChatButton(isAdmin: false),
         body: Stack(
           children: [
             Container(

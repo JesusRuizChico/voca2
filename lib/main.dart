@@ -2,12 +2,12 @@ import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, Tar
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:provider/provider.dart';
-import 'package:vocacional2/pages/inicio.dart';
+import 'package:vocacional2/pages/auth/inicio.dart';
 import 'providers/auth_provider.dart';
-import 'pages/login_page.dart';
-import 'pages/register_page.dart';
-import 'pages/home_page.dart';
-import 'pages/admin_page.dart';
+import 'package:vocacional2/pages/auth/login_page.dart';
+import 'package:vocacional2/pages/auth/register_page.dart';
+import 'package:vocacional2/pages/student/home_page.dart';
+import 'package:vocacional2/pages/admin/admin_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

@@ -41,7 +41,6 @@ dependencies:
   open_filex: ^4.0.0
   share_plus: ^10.0.0
   file_picker: ^8.0.0
-  dropdown_button2: ^1.8.9
   pdf: ^3.11.1
   printing: ^5.13.1  
 
